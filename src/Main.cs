@@ -20,7 +20,6 @@ using System.Collections;
 using static MapMaker.PipeStuff;
 using TMPro;
 using MapMaker.utils;
-using System.IO.Hashing;
 using BepInEx.Configuration;
 
 namespace MapMaker

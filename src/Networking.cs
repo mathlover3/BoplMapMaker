@@ -18,7 +18,6 @@ using MonoMod.Utils;
 using UnityEngine.Diagnostics;
 using Unity.Mathematics;
 using UnityEngine.AI;
-using System.IO.Hashing;
 //using UnityEngine.XR.Tango;
 
 namespace MapMaker
