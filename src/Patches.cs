@@ -21,6 +21,7 @@ using System.Drawing;
 using System.Runtime.Remoting.Contexts;
 using Color = UnityEngine.Color;
 using Image = UnityEngine.UI.Image;
+using Unity.Mathematics;
 
 //using UnityEngine.UIElements;
 
@@ -38,22 +39,41 @@ namespace MapMaker
             {
                 if (Plugin.MyZipArchives.Any())
                 {
-                    Debug.Log(Plugin.MapJsons.Length);
                     var warningCanvasObject = GameObject.Find("WarningCanvas");
-                    Debug.Log(warningCanvasObject.transform.GetChild(0));
                     var mainPanel = warningCanvasObject.transform.GetChild(0);
                     mainPanel.GetComponent<Image>().color = new Color(0.40392156862745f, 0.74901960784314f, 0.37254901960784f);
-                    mainPanel.GetComponent<RectTransform>().sizeDelta = new Vector2(878, 420); 
+                    //mainPanel.GetComponent<RectTransform>().sizeDelta = new Vector2(878, 420); 
                     var body = mainPanel.GetChild(0);
-                    body.GetComponent<RectTransform>().sizeDelta = new Vector2(360, 390);
+                    //body.GetComponent<RectTransform>().sizeDelta = new Vector2(360, 390);
                     var mainText = body.GetChild(0);
-                    mainText.GetComponent<TextMeshProUGUI>().color = new Color(0.6078431372549f, 1, 0.54117647058824f);
                     mainText.GetComponent<TextMeshProUGUI>().text = Plugin.MapJsons.Length > 1 
                         ? $"{Plugin.MapJsons.Length} maps\nloaded!" 
                         : $"{Plugin.MapJsons.Length} map\nloaded!";
                     var subText = mainPanel.transform.GetChild(0).GetChild(1);
-                    subText.GetComponent<TextMeshProUGUI>().text = "";
-                    subText.GetComponent<RectTransform>().sizeDelta = Vector2.zero;
+                    if (Plugin.numOfMapsUsableOnline != Plugin.MapJsons.Length)
+                    {
+                        mainPanel.GetComponent<Image>().color = new Color(1, 1, 0);
+                        mainText.GetComponent<TextMeshProUGUI>().color = Color.white;
+                        subText.GetComponent<TextMeshProUGUI>().color = Color.white;
+                        if (Plugin.numOfMapsUsableOnline == 0)
+                        {
+                            subText.GetComponent<TextMeshProUGUI>().text = "Warning: all of your maps are too large to send online. Local play is unaffected.";
+                        }
+                        else
+                        {
+                            //mainPanel.GetComponent<Image>().color = Color.yellow;
+                            subText.GetComponent<TextMeshProUGUI>().text = "Warning: only " + Plugin.numOfMapsUsableOnline + " out of " + Plugin.MapJsons.Length
+                            + " maps are usable online; some of your maps are too large to send. Local play is unaffected.";
+                        }
+                    }
+                    else
+                    {
+                        mainPanel.GetComponent<RectTransform>().sizeDelta = new Vector2(878, 420); 
+                        body.GetComponent<RectTransform>().sizeDelta = new Vector2(360, 390);
+                        mainText.GetComponent<TextMeshProUGUI>().color = new Color(0.6078431372549f, 1, 0.54117647058824f);
+                        subText.GetComponent<TextMeshProUGUI>().text = "";
+                        subText.GetComponent<RectTransform>().sizeDelta = Vector2.zero;
+                    }
                 }
             }
             
@@ -107,13 +127,13 @@ namespace MapMaker
                     //if its on and its not inverted
                     if (!SignalStuff.SignalIsInverted && SignalStuff.IsOn())
                     {
-                        //contenue the path
+                        //continue the path
                         return true;
                     }
                     //if the signal is off and it is inverted
                     if (SignalStuff.SignalIsInverted && SignalStuff.IsOn())
                     {
-                        //contenue the path
+                        //continue the path
                         return true;
                     }
                     //signal is off and it isnt inverted or signal is on and it is inverted
@@ -136,13 +156,13 @@ namespace MapMaker
                     //if its on and its not inverted
                     if (!SignalStuff.SignalIsInverted && SignalStuff.IsOn())
                     {
-                        //contenue the path
+                        //continue the path
                         return true;
                     }
                     //if the signal is off and it is inverted
                     if (SignalStuff.SignalIsInverted && SignalStuff.IsOn())
                     {
-                        //contenue the path
+                        //continue the path
                         return true;
                     }
                     //signal is off and it isnt inverted or signal is on and it is inverted
@@ -850,26 +870,36 @@ namespace MapMaker
                 //its max exsclusive min inclusinve
                 if (Plugin.MapJsons.Length != 0)
                 {
-                    Plugin.CurrentMapIndex = Plugin.RandomBagLevel();
-                    Dictionary<string, object> MetaData = MiniJSON.Json.Deserialize(Plugin.MetaDataJsons[Plugin.CurrentMapIndex]) as Dictionary<string, object>;
-                    var type = Convert.ToString(MetaData["MapType"]);
-                    switch (type)
+                    if (!GameLobby.isOnlineGame)
                     {
-                        case "space":
-                            GameSession.currentLevel = (byte)Plugin.SpaceMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                        case "snow":
-                            GameSession.currentLevel = (byte)Plugin.SnowMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                        default:
-                            GameSession.currentLevel = (byte)Plugin.GrassMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
+                        Plugin.CurrentMapIndex = Plugin.RandomBagLevel();
+                        Dictionary<string, object> MetaData = MiniJSON.Json.Deserialize(Plugin.MetaDataJsons[Plugin.CurrentMapIndex]) as Dictionary<string, object>;
+                        var type = Convert.ToString(MetaData["MapType"]);
+                        switch (type)
+                        {
+                            case "space":
+                                GameSession.currentLevel = (byte)Plugin.SpaceMapId;
+                                SteamManager.startParameters.currentLevel = GameSession.currentLevel;
+                                break;
+                            case "snow":
+                                GameSession.currentLevel = (byte)Plugin.SnowMapId;
+                                SteamManager.startParameters.currentLevel = GameSession.currentLevel;
+                                break;
+                            default:
+                                GameSession.currentLevel = (byte)Plugin.GrassMapId;
+                                SteamManager.startParameters.currentLevel = GameSession.currentLevel;
+                                break;
+                        }
+                        // map IDs are not actually UUIDs but it's too late to rename the json property now
+                        Plugin.CurrentMapIntID = Convert.ToInt32(MetaData["MapUUID"]);
                     }
-                    var UUID = Convert.ToInt32(MetaData["MapUUID"]);
-                    Plugin.CurrentMapUUID = UUID;
+                    else if (SteamManager.LocalPlayerIsLobbyOwner)
+                    {
+                        // on the host's side Plugin.CurrentMapIndex works like normal but for clients when playing online it's always forced to 0,
+                        // because now old maps get unloaded once the new one is sent.
+                        // (also `NetworkingStuff.StartSendingMapInChunks()` calls `Plugin.RandomBagLevel()`).
+                        NetworkingStuff.StartSendingMapInChunks();
+                    }
                     return false;
                 }
                 return true;
@@ -949,8 +979,8 @@ namespace MapMaker
                                 SteamManager.startParameters.currentLevel = GameSession.currentLevel;
                                 break;
                         }
-                        var UUID = Convert.ToInt32(MetaData["MapUUID"]);
-                        Plugin.CurrentMapUUID = UUID;
+                        // map IDs are not actually UUIDs but it's too late to rename the json property now
+                        Plugin.CurrentMapIntID = Convert.ToInt32(MetaData["MapUUID"]);
                         SceneManager.LoadScene((int)(6 + GameSession.CurrentLevel()), LoadSceneMode.Single);
                     }
                     else SceneManager.LoadScene("Level1");
@@ -982,6 +1012,11 @@ namespace MapMaker
             [HarmonyPrefix]
             private static bool Awake_MapMaker_Plug(CharacterSelectHandler_online __instance, ref PlayerColors pcs)
             {
+                if (NetworkingStuff.IsMapBeingTransmitted && NetworkingStuff.IsFirstMap && SteamManager.instance.connectedPlayers.Count > 0)
+                {
+                    Plugin.logger.LogInfo("force NOT starting game");
+                    return false; // in this case the start params won't be sent yet because the map hasn't been sent yet and it's easier to do it like this.
+                }
                 MonoBehaviour.print("FORCE START GAME");
                 if (pcs == null)
                 {
@@ -1114,6 +1149,23 @@ namespace MapMaker
                 return false;
             }
         }
+
+        // [HarmonyPatch("TryStartGame")]
+        // [HarmonyPrefix]
+        // public static bool DudeINeedYouToNotForceStartGameInstantlyWhenIHaveToSendMapsInMultiplePackets()
+        // {
+        //     if (CharacterSelectHandler_online.startButtonAvailable && CharacterSelectHandler_online.allReadyForMoreThanOneFrame
+        //         && !CharacterSelectHandler_online.selfRef.isStartingAGame)
+        //     {
+        //         if (SteamManager.instance.currentLobby.IsOwnedBy(SteamClient.SteamId))
+        //         {
+        //             CharacterSelectHandler_online.selfRef.isStartingAGame = true;
+        //             SteamManager.instance.HostGame(CharacterSelectHandler_online.selfRef.characterSelectBox.playerInit);
+        //             return false;
+        //         }
+        //     }
+        //     return true;
+        // }
         [HarmonyPatch(typeof(SteamManager))]
         public class SteamManagerPatches
         {
@@ -1133,6 +1185,7 @@ namespace MapMaker
                     {
                         Debug.Log("someone joined us in test mode, putting the maps back to normal before sending them any maps");
                         //fill the MapJsons array up
+                        Plugin.logger.LogInfo("OnLobbyMemberJoinedCallback: setting Plugin.zipArchives = Plugin.MyZipArchives");
                         ZipArchive[] zipArchives = Plugin.MyZipArchives;
                         Plugin.zipArchives = Plugin.MyZipArchives;
                         //Create a List for the json for a bit
@@ -1146,20 +1199,56 @@ namespace MapMaker
                         }
                         Plugin.MapJsons = JsonList.ToArray();
                         Plugin.MetaDataJsons = MetaDataList.ToArray();
+                        Plugin.LoadedSpritesFromMap = new();
                     }
-                    Plugin.NextMapIndex = Plugin.RandomBagLevel();
-                    ZipArchivePacket zipArchivePacket = new ZipArchivePacket
-                    {
-                        zip = Plugin.MyZipArchives[Plugin.NextMapIndex],
-                        length = Plugin.MyZipArchives.Length,
-                        id = Plugin.NextMapIndex
-                    };
-                    NetworkingStuff.ZipChannel.SendMessage(zipArchivePacket);
-                    //set all this stuff
-                    NetworkingStuff.MilisecondsToDelayBeforeResendingZip = NetworkingStuff.GetDelayForResendingZip();
-                    NetworkingStuff.HasRecevedLatestZip = new();
                 }
             }
+            // I could use TargetMethods but that also seems like it would be a lot messer.
+            [HarmonyPatch(nameof(SteamManager.OnLobbyMemberDisconnectedCallback))]
+            [HarmonyPrefix]
+            public static void MapMaker_MemberDisconnectedHook(Lobby arg1, Friend arg2)
+            {
+                MapMaker_OnMemberDisconnectOrLeave(arg1, arg2);
+            }
+            [HarmonyPatch(nameof(SteamManager.OnLobbyMemberLeaveCallback))]
+            [HarmonyPrefix]
+            public static void MapMaker_MemberLeftHook(Lobby arg1, Friend arg2)
+            {
+                MapMaker_OnMemberDisconnectOrLeave(arg1, arg2);
+            }
+            public static void MapMaker_OnMemberDisconnectOrLeave(Lobby arg1, Friend arg2)
+            {
+                if ((ulong)SteamManager.instance.currentLobby.Id != (ulong)arg1.Id)
+                {
+                    return;
+                }
+                if (SteamManager.LocalPlayerIsLobbyOwner)
+                {
+                    if(NetworkingStuff.IsMapBeingTransmitted)
+                    {
+                        NetworkingStuff.CancelSendingMapInChunks();
+                    }
+                    // just for the case that we previously weren't the host of this lobby.
+                    if (Plugin.zipArchives != Plugin.MyZipArchives)
+                    {
+                        Plugin.logger.LogInfo("MapMaker_OnMemberDisconnectOrLeave: setting Plugin.zipArchives = Plugin.MyZipArchives");
+                        Plugin.zipArchives = Plugin.MyZipArchives;
+                        List<string> JsonList = new List<string>();
+                        List<string> MetaDataList = new();
+                        foreach (ZipArchive zipArchive in Plugin.zipArchives)
+                        {
+                            //get the first .boplmap file if there is multiple. (THERE SHOULD NEVER BE MULTIPLE .boplmap's IN ONE .zip)
+                            JsonList.Add(Plugin.GetFileFromZipArchive(zipArchive, Plugin.IsBoplMap)[0]);
+                            MetaDataList.Add(Plugin.GetFileFromZipArchive(zipArchive, Plugin.IsMetaDataFile)[0]);
+                        }
+                        Plugin.MapJsons = JsonList.ToArray();
+                        Plugin.MetaDataJsons = MetaDataList.ToArray();
+                        Plugin.LoadedSpritesFromMap = new();
+                        Plugin.MapIndiciesLeft = []; // gets refilled once RandomBagLevel() is called again.
+                    }
+                }
+            }
+
             [HarmonyPatch("OnLevelWasLoaded")]
             [HarmonyPrefix]
             private static bool Awake_MapMaker_Plug(int level, SteamManager __instance)
@@ -1172,206 +1261,48 @@ namespace MapMaker
             [HarmonyPrefix]
             private static bool Awake_MapMaker_Plug2(ref PlayerInit hostPlayer, SteamManager __instance)
             {
-                
-                Plugin.CurrentMapIndex = Plugin.NextMapIndex;
-                Debug.Log($"starting first game on map {Plugin.CurrentMapIndex}");
-                Plugin.NextMapIndex = Plugin.RandomBagLevel();
-                Debug.Log($"next map will be {Plugin.NextMapIndex}");
-                ZipArchivePacket zipArchivePacket = new ZipArchivePacket
-                {
-                    zip = Plugin.MyZipArchives[Plugin.NextMapIndex],
-                    length = Plugin.MyZipArchives.Length,
-                    id = Plugin.NextMapIndex
-                };
-                NetworkingStuff.ZipChannel.SendMessage(zipArchivePacket);
-                //set all this stuff
-                NetworkingStuff.MilisecondsToDelayBeforeResendingZip = NetworkingStuff.GetDelayForResendingZip();
-                NetworkingStuff.HasRecevedLatestZip = new();
-                //its max exsclusive min inclusinve
-                if (Plugin.MapJsons.Length != 0)
-                {
-                    UnityEngine.Debug.Log($"we have {Plugin.MapJsons.Length} maps");
-                    UnityEngine.Debug.Log($"map index is {Plugin.CurrentMapIndex}");
-                    Dictionary<string, object> MetaData = MiniJSON.Json.Deserialize(Plugin.MetaDataJsons[Plugin.CurrentMapIndex]) as Dictionary<string, object>;
-                    var type = Convert.ToString(MetaData["MapType"]);
-                    UnityEngine.Debug.Log("getting map type");
-                    switch (type)
-                    {
-                        case "space":
-                            GameSession.currentLevel = (byte)Plugin.SpaceMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                        case "snow":
-                            GameSession.currentLevel = (byte)Plugin.SnowMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                        default:
-                            GameSession.currentLevel = (byte)Plugin.GrassMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                    }
-                    var UUID = Convert.ToInt32(MetaData["MapUUID"]);
-                    Plugin.CurrentMapUUID = UUID;
-                }
+                Plugin.MapIndiciesLeft = []; // gets refilled once RandomBagLevel() is called again.
                 __instance.currentLobby.SetData("LFM", "0");
                 __instance.currentLobby.SetFriendsOnly();
                 __instance.currentLobby.SetJoinable(false);
-                SteamManager.startParameters = default(StartRequestPacket);
-                ushort num = __instance.nextStartGameSeq;
-                __instance.nextStartGameSeq = (ushort)(num + 1);
-                SteamManager.startParameters.seqNum = num;
-                SteamManager.startParameters.nrOfPlayers = (byte)(__instance.connectedPlayers.Count + 1);
-                SteamManager.startParameters.nrOfAbilites = (byte)Settings.Get().NumberOfAbilities;
-                SteamManager.startParameters.currentLevel = GameSession.CurrentLevel();
-                SteamManager.startParameters.seed = (uint)Environment.TickCount;
-                SteamManager.startParameters.p1_id = SteamClient.SteamId;
-                SteamManager.startParameters.p1_team = (byte)hostPlayer.team;
-                SteamManager.startParameters.p1_color = (byte)hostPlayer.color;
-                SteamManager.startParameters.p1_ability1 = (byte)hostPlayer.ability0;
-                SteamManager.startParameters.p1_ability2 = (byte)hostPlayer.ability1;
-                SteamManager.startParameters.p1_ability3 = (byte)hostPlayer.ability2;
-                if (__instance.connectedPlayers.Count > 0)
-                {
-                    SteamManager.startParameters.p2_id = __instance.connectedPlayers[0].id;
-                    SteamManager.startParameters.p2_team = __instance.connectedPlayers[0].lobby_team;
-                    SteamManager.startParameters.p2_color = (byte)__instance.connectedPlayers[0].lobby_color;
-                    SteamManager.startParameters.p2_ability1 = __instance.connectedPlayers[0].lobby_ability1;
-                    SteamManager.startParameters.p2_ability2 = __instance.connectedPlayers[0].lobby_ability2;
-                    SteamManager.startParameters.p2_ability3 = __instance.connectedPlayers[0].lobby_ability3;
-                }
-                if (__instance.connectedPlayers.Count > 1)
-                {
-                    SteamManager.startParameters.p3_id = __instance.connectedPlayers[1].id;
-                    SteamManager.startParameters.p3_team = __instance.connectedPlayers[1].lobby_team;
-                    SteamManager.startParameters.p3_color = (byte)__instance.connectedPlayers[1].lobby_color;
-                    SteamManager.startParameters.p3_ability1 = __instance.connectedPlayers[1].lobby_ability1;
-                    SteamManager.startParameters.p3_ability2 = __instance.connectedPlayers[1].lobby_ability2;
-                    SteamManager.startParameters.p3_ability3 = __instance.connectedPlayers[1].lobby_ability3;
-                }
-                if (__instance.connectedPlayers.Count > 2)
-                {
-                    SteamManager.startParameters.p4_id = __instance.connectedPlayers[2].id;
-                    SteamManager.startParameters.p4_team = __instance.connectedPlayers[2].lobby_team;
-                    SteamManager.startParameters.p4_color = (byte)__instance.connectedPlayers[2].lobby_color;
-                    SteamManager.startParameters.p4_ability1 = __instance.connectedPlayers[2].lobby_ability1;
-                    SteamManager.startParameters.p4_ability2 = __instance.connectedPlayers[2].lobby_ability2;
-                    SteamManager.startParameters.p4_ability3 = __instance.connectedPlayers[2].lobby_ability3;
-                }
-                byte b = (byte)(SteamManager.instance.dlc.HasDLC() ? 1 : 0);
-                for (int i = 0; i < __instance.connectedPlayers.Count; i++)
-                {
-                    if (__instance.connectedPlayers[i].ownsFullGame)
-                    {
-                        b = (byte)((int)b | 1 << i + 1);
-                    }
-                }
-                SteamManager.startParameters.isDemoMask = b;
-                SteamManager.instance.EncodeCurrentStartParameters_forReplay(ref SteamManager.instance.networkClient.EncodedStartRequest, SteamManager.startParameters, false);
-                Debug.Log($"Hosting next level. new level id for inputs: {Plugin.CurrentLevelIdForInputsOnlineThingy}");
-                Plugin.CurrentLevelIdForInputsOnlineThingy++;
-                var betterStartRequestPacket = new BetterStartRequestPacket
-                {
-                    startRequest = SteamManager.startParameters,
-                    MapIndex = Plugin.CurrentMapIndex,
-                    MapIdForInputStuff = Plugin.CurrentLevelIdForInputsOnlineThingy
-                };
-                NetworkingStuff.StartChannel.SendMessage(betterStartRequestPacket);
+                NetworkingStuff.IsFirstMap = true;
+                NetworkingStuff.StartSendingMapInChunks();
                 return false;
             }
             [HarmonyPatch("HostNextLevel")]
             [HarmonyPrefix]
             private static bool Awake_MapMaker_Plug2(Player hostPlayer, NamedSpriteList abilityIcons, SteamManager __instance)
             {
-                Plugin.CurrentMapIndex = Plugin.NextMapIndex;
-                Debug.Log($"starting next level on map {Plugin.CurrentMapIndex}");
-                Plugin.NextMapIndex = Plugin.RandomBagLevel();
-                Debug.Log($"next map is {Plugin.NextMapIndex}");
-                ZipArchivePacket zipArchivePacket = new ZipArchivePacket
-                {
-                    zip = Plugin.MyZipArchives[Plugin.NextMapIndex],
-                    length = Plugin.MyZipArchives.Length,
-                    id = Plugin.NextMapIndex
-                };
-                NetworkingStuff.ZipChannel.SendMessage(zipArchivePacket);
-                //set all this stuff
-                NetworkingStuff.MilisecondsToDelayBeforeResendingZip = NetworkingStuff.GetDelayForResendingZip();
-                NetworkingStuff.HasRecevedLatestZip = new();
-                //its max exsclusive min inclusinve
-                if (Plugin.MapJsons.Length != 0)
-                {
-                    UnityEngine.Debug.Log($"we have {Plugin.MapJsons.Length} maps");
-                    UnityEngine.Debug.Log($"map index is {Plugin.CurrentMapIndex}");
-                    Dictionary<string, object> MetaData = MiniJSON.Json.Deserialize(Plugin.MetaDataJsons[Plugin.CurrentMapIndex]) as Dictionary<string, object>;
-                    var type = Convert.ToString(MetaData["MapType"]);
-                    UnityEngine.Debug.Log("getting map type");
-                    switch (type)
-                    {
-                        case "space":
-                            GameSession.currentLevel = (byte)Plugin.SpaceMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                        case "snow":
-                            GameSession.currentLevel = (byte)Plugin.SnowMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                        default:
-                            GameSession.currentLevel = (byte)Plugin.GrassMapId;
-                            SteamManager.startParameters.currentLevel = GameSession.currentLevel;
-                            break;
-                    }
-                    var UUID = Convert.ToInt32(MetaData["MapUUID"]);
-                    Plugin.CurrentMapUUID = UUID;
-                }
-                GameSession.CurrentLevel();
-                SteamManager.startParameters.frameBufferSize = (byte)Host.CurrentDelayBufferSize;
-                SteamManager.startParameters.seed = (uint)Environment.TickCount;
-                SteamManager.startParameters.nrOfPlayers = (byte)(__instance.connectedPlayers.Count + 1);
-                Debug.Log($"nrOfPlayers is {SteamManager.startParameters.nrOfPlayers}");
-                SteamManager.startParameters.currentLevel = GameSession.CurrentLevel();
-                SteamManager.startParameters.p1_ability1 = (byte)abilityIcons.IndexOf(hostPlayer.Abilities[0].name);
-                if (Settings.Get().NumberOfAbilities > 1)
-                {
-                    SteamManager.startParameters.p1_ability2 = (byte)abilityIcons.IndexOf(hostPlayer.Abilities[1].name);
-                }
-                if (Settings.Get().NumberOfAbilities > 2)
-                {
-                    SteamManager.startParameters.p1_ability3 = (byte)abilityIcons.IndexOf(hostPlayer.Abilities[2].name);
-                }
-                if (__instance.connectedPlayers.Count > 0)
-                {
-                    SteamManager.startParameters.p2_ability1 = __instance.connectedPlayers[0].lobby_ability1;
-                    SteamManager.startParameters.p2_ability2 = __instance.connectedPlayers[0].lobby_ability2;
-                    SteamManager.startParameters.p2_ability3 = __instance.connectedPlayers[0].lobby_ability3;
-                }
-                if (__instance.connectedPlayers.Count > 1)
-                {
-                    SteamManager.startParameters.p3_ability1 = __instance.connectedPlayers[1].lobby_ability1;
-                    SteamManager.startParameters.p3_ability2 = __instance.connectedPlayers[1].lobby_ability2;
-                    SteamManager.startParameters.p3_ability3 = __instance.connectedPlayers[1].lobby_ability3;
-                }
-                if (__instance.connectedPlayers.Count > 2)
-                {
-                    SteamManager.startParameters.p4_ability1 = __instance.connectedPlayers[2].lobby_ability1;
-                    SteamManager.startParameters.p4_ability2 = __instance.connectedPlayers[2].lobby_ability2;
-                    SteamManager.startParameters.p4_ability3 = __instance.connectedPlayers[2].lobby_ability3;
-                }
-                SteamManager.instance.EncodeCurrentStartParameters_forReplay(ref SteamManager.instance.networkClient.EncodedStartRequest, SteamManager.startParameters, false);
-
-                Plugin.CurrentLevelIdForInputsOnlineThingy++;
-                Debug.Log($"Hosting first level. new level id for inputs: {Plugin.CurrentLevelIdForInputsOnlineThingy}");
-                var betterStartRequestPacket = new BetterStartRequestPacket
-                {
-                    startRequest = SteamManager.startParameters,
-                    MapIndex = Plugin.CurrentMapIndex,
-                    MapIdForInputStuff = Plugin.CurrentLevelIdForInputsOnlineThingy
-                };
-                NetworkingStuff.StartChannel.SendMessage(betterStartRequestPacket); 
+                NetworkingStuff.SendBetterStartRequestPacket();
                 return false;
+            }
+            [HarmonyPatch(nameof(SteamManager.SendStartSuggest))]
+            [HarmonyPrefix]
+            public static bool MapMaker_BlockSendStartSuggestIfDoNotSendStartSuggestFlag()
+            {
+                if (!SteamManager.LocalPlayerIsLobbyOwner && NetworkingStuff.ForceDoNotAttemptAnotherStartUntilMenuAwayFlag)
+                {
+                    Plugin.logger.LogInfo("blocking SendStartSuggest due to ForceDoNotAttemptAnotherStartUntilMenuAwayFlag");
+                    return false;
+                }
+                else
+                {
+                    return true;
+                }
             }
         }
         [HarmonyPatch(typeof(GameSessionHandler))]
         public class GameSessionHandlerPatches
         {
+            [HarmonyPatch("LeaveGame")]
+            [HarmonyPrefix]
+            public static void MapMaker_LeaveGamePrefix(GameSessionHandler __instance)
+            {
+                if (SteamManager.LocalPlayerIsLobbyOwner && NetworkingStuff.IsMapBeingTransmitted)
+                {
+                    NetworkingStuff.CancelSendingMapInChunks();
+                }
+            }
             [HarmonyPatch("LeaveGame")]
             [HarmonyPostfix]
             private static void Awake_MapMaker_Plug(GameSessionHandler __instance)
@@ -1381,6 +1312,7 @@ namespace MapMaker
                     Debug.Log($"number of players is {SteamManager.startParameters.nrOfPlayers}");
                     //throw new NotImplementedException();
                     //fill the MapJsons array up
+                    Plugin.logger.LogInfo("LeaveGame: setting Plugin.zipArchives = Plugin.MyZipArchives");
                     ZipArchive[] zipArchives = Plugin.MyZipArchives;
                     Plugin.zipArchives = Plugin.MyZipArchives;
                     //Create a List for the json for a bit
@@ -1394,7 +1326,13 @@ namespace MapMaker
                     }
                     Plugin.MapJsons = JsonList.ToArray();
                     Plugin.MetaDataJsons = MetaDataList.ToArray();
+                    Plugin.LoadedSpritesFromMap = new();
+                    Plugin.MapIndiciesLeft = []; // gets refilled once RandomBagLevel() is called again.
                 }
+                NetworkingStuff.IsMapBeingTransmitted = false;
+                NetworkingStuff.ForceDoNotAttemptAnotherStartUntilMenuAwayFlag = false;
+                NetworkingStuff.ForceDoNotAllowAbilityChangeUntilMenuAwayFlag = false;
+                NetworkingStuff.NextMapByteChunks.Clear();
             }
             [HarmonyPatch("AnimateOutLevel")]
             [HarmonyPrefix]
@@ -1427,6 +1365,16 @@ namespace MapMaker
                 __instance._t = __instance.startProgressOfAnimateInGrounds;
                 __instance.levelAnimationRoutine.WhileLoop(new Func<Fix, bool>(__instance.AnimateOutLoop));
                 return false;
+            }
+            // again this won't necessarily catch every desync, it's just supposed to make the experience feel less janky most of the time that they happen.
+            [HarmonyPatch(nameof(GameSessionHandler.ActivateWinnerTriangle))]
+            [HarmonyPostfix]
+            public static void MapMaker_DesyncDejankifierPatch_ToSomeDegreeAtLeast()
+            {
+                if (SteamManager.LocalPlayerIsLobbyOwner)
+                {
+                    NetworkingStuff.ImmediatelyEndRoundForClientsThatHaveNotHadTheRoundEndYetChannel.SendMessage(1);
+                }
             }
         }
         [HarmonyPatch(typeof(PlayerAverageCamera))]
@@ -1546,40 +1494,37 @@ namespace MapMaker
             private static bool SaveReplay_MapMaker_Plug(Host __instance)
             {
                 Updater.gameHasStopped = true;
-                if (Host.recordReplay && __instance.inputRecording.Count != 0 && !(SteamManager.instance == null))
+                if (Host.recordReplay && __instance.inputRecording.Count != 0 && !(SteamManager.instance == null)
+                    && Plugin.CurrentMapIndex < Plugin.zipArchives.Length)
                 {
                     string arg = Application.persistentDataPath + "/replays/";
                     byte[] bytes = NetworkTools.SerializeReplay_compressed(__instance.inputRecording, __instance.EncodedStartRequest);
-                    ZipArchive zip = Plugin.zipArchives[Plugin.CurrentMapIndex];
-                    //chatgpt code
-                    using (var memoryStream = new MemoryStream())
+                    byte[] fileBytes = [];
+                    using (MemoryStream memStream = new MemoryStream())
                     {
-                        // Create a new ZipArchive in the MemoryStream
-                        using (var zipArchive = new ZipArchive(memoryStream, ZipArchiveMode.Create, true))
+                        using (ZipArchive reconstructedArchive = new ZipArchive(memStream, ZipArchiveMode.Create, true))
                         {
-                            foreach (var entry in zip.Entries)
+                            foreach (ZipArchiveEntry entry in Plugin.zipArchives[Plugin.CurrentMapIndex].Entries)
                             {
-                                var newEntry = zipArchive.CreateEntry(entry.FullName);
-                                using (var entryStream = entry.Open())
-                                using (var newEntryStream = newEntry.Open())
-                                {
-                                    entryStream.CopyTo(newEntryStream);
-                                }
+                                ZipArchiveEntry newEntry = reconstructedArchive.CreateEntry(entry.FullName);
+                                using (Stream entryStream = entry.Open())
+                                using (Stream newEntryStream = newEntry.Open())
+                                entryStream.CopyTo(newEntryStream);
                             }
                         }
-                        //my code
-                        //first the length
-                        var bytes2 = BitConverter.GetBytes(memoryStream.ToArray().Length).ToList();
-                        //now the zip
-                        bytes2.AddRange(memoryStream.ToArray().ToList());
-                        //then the main replay stuff
-                        bytes2.AddRange(bytes);
-
-                        Host.replaysSaved++;
-                        string str = arg + Host.replaysSaved + ".rep";
-                        File.WriteAllBytes(arg + Host.replaysSaved + ".rep", bytes2.ToArray());
-                        Debug.Log("saved replay " + str);
+                        fileBytes = memStream.ToArray();
                     }
+                    //first the length
+                    var bytes2 = BitConverter.GetBytes(fileBytes.Length).ToList();
+                    //now the zip
+                    bytes2.AddRange(fileBytes);
+                    //then the main replay stuff
+                    bytes2.AddRange(bytes);
+
+                    Host.replaysSaved++;
+                    string str = arg + Host.replaysSaved + ".rep";
+                    File.WriteAllBytes(arg + Host.replaysSaved + ".rep", bytes2.ToArray());
+                    Debug.Log("saved replay " + str);
                 }
                 __instance.inputRecording.Clear();
                 return false;
@@ -1952,23 +1897,18 @@ namespace MapMaker
         {
             private static StartRequestPacket ReadStartRequestReplay(byte[] data, ref byte[] uintConversionHelperArray, ref byte[] ulongConversionHelperArray, ref byte[] ushortConversionHelperArray)
             {
-                //edited chatgpt code (tryed myself for a while but eventualy just asked chatgpt to fix my code lol)
-                // Extract the ZIP size (first 4 bytes)
                 byte[] zipSizeBytes = new byte[4];
+                int zipSize;
                 Array.Copy(data, 0, zipSizeBytes, 0, 4);
-                int zipSize = BitConverter.ToInt32(zipSizeBytes, 0);
+                zipSize = BitConverter.ToInt32(zipSizeBytes, 0);
+                byte[] zipBytes = new byte[zipSize];
+                Array.Copy(data, 4, zipBytes, 0, zipSize);
 
-                // Extract the ZIP archive bytes
-                byte[] zipArchiveBytes = new byte[zipSize];
-                Array.Copy(data, 4, zipArchiveBytes, 0, zipSize);
-
-                // Create a memory stream for the ZIP archive
-                var memoryStream = new MemoryStream(zipArchiveBytes);
+                var memoryStream = new MemoryStream(zipBytes);
                 var zipArchive = new ZipArchive(memoryStream, ZipArchiveMode.Read);
-                // Replace the plugin's zip archive with the loaded one
-                Plugin.zipArchives = new[] { zipArchive };
+                
+                Plugin.zipArchives = [zipArchive];
                 Plugin.CurrentMapIndex = 0;
-                //my code
                 var __result = default(StartRequestPacket);
                 int num = zipSize + 4;
                 //game code
@@ -2101,6 +2041,53 @@ namespace MapMaker
                 __result = queue;
             }
         }
+        [HarmonyPatch(typeof(SteamSocket))]
+        public class SteamSocketPatches
+        {
+            public static SteamId lastMessageSender;
+
+            // ok in theory I could try to fix this transpiler but the easier and faster solution is just gonna be storing the steamId of the person who
+            // sent any message received by OnMessage, even if they weren't specifically sending a start suggest.
+            // sure it's a bit less efficient but it's gonna barely matter performance wise and the time that I am saving is way more valuable.
+            // I need to get this update out very soon.
+            // [HarmonyPatch(nameof(SteamSocket.OnMessage))]
+            // [HarmonyTranspiler]
+            // public static IEnumerable<CodeInstruction> MapMaker_BeforeCallingNextLevelWasSuggestedTranspiler(IEnumerable<CodeInstruction> instructions)
+            // {
+            //     bool found = false;
+            //     MethodInfo nextLevelSuggestedMethod = Assembly.GetAssembly(typeof(CharacterStatsList))
+            //     .GetType(nameof(CharacterStatsList)).GetMethod(nameof(CharacterStatsList.OnNextLevelWasSuggested));
+
+            //     MethodInfo injectingMethod = typeof(SteamSocketPatches).GetMethod(nameof(SteamSocketPatches.OnRightBeforeNextLevelGetsSuggested));
+            //     Plugin.logger.LogInfo(injectingMethod == null);
+
+            //     foreach (CodeInstruction instruction in instructions)
+            //     {
+            //         if (instruction.Calls(nextLevelSuggestedMethod))
+            //         {
+            //             found = true;
+            //             yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldarga_S, 2);
+            //             yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call, injectingMethod);
+            //         }
+            //         yield return instruction;
+            //     }
+            //     if (!found)
+            //     {
+            //         Plugin.logger.LogError("SteamSocket OnMessage transpiler failed! online play won't work correctly!");
+            //     }
+            // }
+            // public static void OnRightBeforeNextLevelGetsSuggested(NetIdentity identity)
+            // {
+            //     lastStartSuggestSender = identity.SteamId;
+            // }
+            [HarmonyPatch(nameof(SteamSocket.OnMessage))]
+            [HarmonyPrefix]
+            public static void MapMaker_storeSteamIdOfLastMessageSender(NetIdentity identity)
+            {
+                lastMessageSender = identity;
+            }
+        }
+
         [HarmonyPatch(typeof(CharacterStatsList))]
         public class CharacterStatsListPatches
         {
@@ -2108,20 +2095,108 @@ namespace MapMaker
             [HarmonyPrefix]
             private static bool Awake_MapMaker_Plug(int hostPlayerId, NamedSpriteList AbilityIcons, CharacterStatsList __instance)
             {
+                if (!GameSession.inMenus && (!NetworkingStuff.Host_EachPlayerLastAckedStartReq.ContainsKey(SteamSocketPatches.lastMessageSender)
+                || (NetworkingStuff.Host_EachPlayerLastAckedStartReq.ContainsKey(SteamSocketPatches.lastMessageSender)
+                && NetworkingStuff.Host_EachPlayerLastAckedStartReq[SteamSocketPatches.lastMessageSender] != Plugin.CurrentLevelIdForInputsOnlineThingy)))
+                {
+                    Plugin.logger.LogInfo("rejecting start suggest from a player because they haven't acked the latest start request.");
+                    return false;
+                }
+
+                if (NetworkingStuff.IsMapBeingTransmitted)
+                {
+                    Plugin.logger.LogInfo("rejecting start suggest: NetworkingStuff.IsMapBeingTransmitted");
+                    return false;
+                }
                 if (CharacterStatsList.isLoading)
                 {
+                    Plugin.logger.LogInfo("rejecting start suggest: CharacterStatsList.isLoading");
                     return false;
                 }
                 if (GameSessionHandler.GameIsPaused)
                 {
+                    Plugin.logger.LogInfo("accepting start suggest.");
                     CharacterStatsList.someoneSuggestedNextLevel = true;
                     return false;
                 }
-                SteamManager.instance.HostNextLevel(PlayerHandler.Get().GetPlayer(hostPlayerId), AbilityIcons);
-                CharacterStatsList.ForceNextLevelImmediately();
+                else // somebody has desynced! (... probably)
+                {
+                    Plugin.logger.LogInfo("it appears we have desynced; we have received a start request before the round has ended for us. "
+                    + "starting new round now...");
+                    GameSessionHandler.EndGameImmediately();
+                    NetworkingStuff.ImmediatelyEndRoundForClientsThatHaveNotHadTheRoundEndYetChannel.SendMessage(1);
+                    NetworkingStuff.ForceDoNotAllowAbilityChangeUntilMenuAwayFlag = true;
+                    NetworkingStuff.StartSendingMapInChunks();
+                }
                 return false;
+            }
+
+            [HarmonyPatch(nameof(CharacterStatsList.TryStartNextLevel_online))]
+            [HarmonyPrefix]
+            private static bool MapMaker_dontGoToNextRoundIfActivelySendingAMap(bool allReady)
+            {
+                if (NetworkingStuff.IsMapBeingTransmitted ||
+                    (SteamManager.LocalPlayerIsLobbyOwner && NetworkingStuff.ForceDoNotAttemptAnotherStartUntilMenuAwayFlag))
+                {
+                    Plugin.logger.LogInfo("blocking TryStartNextLevel_online due to ForceDoNotAttemptAnotherStartUntilMenuAwayFlag");
+                    return false;
+                }
+                if (allReady && SteamManager.LocalPlayerIsLobbyOwner)
+                {
+                    NetworkingStuff.ForceDoNotAttemptAnotherStartUntilMenuAwayFlag = true;
+                }
+                // if (SteamManager.LocalPlayerIsLobbyOwner)
+                // {
+                //     if (NetworkingStuff.Host_Flag_BlockSendingExtraStartRequestByHoldingNextLevelButton)
+                //     {
+                //         Plugin.logger.LogInfo("SteamManager.LocalPlayerIsLobbyOwner && "
+                //         + "NetworkingStuff.Host_Flag_BlockSendingExtraStartRequestByHoldingNextLevelButton");
+                //         return false;
+                //     }
+                //     else
+                //     {
+                //         NetworkingStuff.Host_Flag_BlockSendingExtraStartRequestByHoldingNextLevelButton = true;
+                //     }
+                // }
+                return true;
+            }
+            [HarmonyPatch(nameof(CharacterStatsList.OnEnable))]
+            [HarmonyPrefix]
+            public static void MapMaker_ExtraStartRequestSendingBugFix()
+            {
+                NetworkingStuff.ForceDoNotAttemptAnotherStartUntilMenuAwayFlag = false;
+            }
+            [HarmonyPatch(nameof(CharacterStatsList.OnDisable))]
+            [HarmonyPrefix]
+            public static void MapMaker_ExtraStartRequestSendingBugFix2()
+            {
+                NetworkingStuff.ForceDoNotAttemptAnotherStartUntilMenuAwayFlag = false;
+                NetworkingStuff.ForceDoNotAllowAbilityChangeUntilMenuAwayFlag = false;
+                CharacterStatsList.isLoading = false;
             }
         }
 
+        // ok I would go and fix this and re-enable it but I'm just out of time and this is a quite rare edge case anyway.
+        // [HarmonyPatch(typeof(AbilitySelectController))]
+        // public class AbilitySelectControllerPatches
+        // {
+        //     [HarmonyPatch(nameof(AbilitySelectController.openCloseMenu))]
+        //     [HarmonyPrefix]
+        //     public static bool MapMaker_DisableAbilitySelectWhenRecoveringFromDesync()
+        //     {
+        //         return !NetworkingStuff.ForceDoNotAllowAbilityChangeUntilMenuAwayFlag;
+        //     }
+        // }
+
+        [HarmonyPatch(typeof(CharacterSelectBox))]
+        public class CharacterSelectBoxPatches
+        {
+            [HarmonyPatch(nameof(CharacterSelectBox.LateUpdate))]
+            [HarmonyPrefix]
+            public static bool DisableMenuIfMapIsSending()
+            {
+                return !NetworkingStuff.IsMapBeingTransmitted;
+            }
+        }
     }
 }

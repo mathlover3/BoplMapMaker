@@ -20,10 +20,12 @@ using System.Collections;
 using static MapMaker.PipeStuff;
 using TMPro;
 using MapMaker.utils;
+using BepInEx.Configuration;
+
 namespace MapMaker
 {
     [BepInDependency("com.entwinedteam.entwined")]
-    [BepInPlugin("com.MLT.MapLoader", "MapLoader", "1.0.0")]
+    [BepInPlugin("com.MLT.MapLoader", "MapLoader", "1.2.0")]
     public class Plugin : BaseUnityPlugin
     {   
         // Developer mode! PLEASE TURN OFF BEFORE BUILDING!
@@ -38,12 +40,12 @@ namespace MapMaker
         public static List<ResizablePlatform> Platforms;
         public static int t;
         public static string mapsFolderPath; 
-        public static int CurrentMapUUID;
+        public static int CurrentMapIntID;
         public static int CurrentMapIndex;
         public static Fix OneByOneBlockMass = Fix.One;
         public static string[] MapJsons;
         public static string[] MetaDataJsons;
-        public static Dictionary<string, byte[]> SpriteDataCache;
+        public static Dictionary<string, byte[]> LoadedSpritesFromMap;
         // Define a static logger instance SOMEONE PLEASE MAKE A LOGGER LATER!
         public static ManualLogSource logger;
         public static bool UseCustomTexture = false;
@@ -88,7 +90,7 @@ namespace MapMaker
         public static List<PlayerInput> playerInputs = new();
         public static bool FirstUpdate = true;
         //used to chose a map from the random bag
-        public static List<int> MapIndexsLeft = new();
+        public static List<int> MapIndiciesLeft = new();
 
         // Map Ids
         public static readonly int GrassMapId = 0;
@@ -126,7 +128,7 @@ namespace MapMaker
         public static Fix BlastZone_XMax = (Fix)105L;
 
         public static Fix BlastZone_YMax = (Fix)58L;
-        // Used to keep the inputs from one level from incorectly being used for a difrent level.
+        // Used to keep the inputs from one level from incorectly being used for a different level.
         public static byte CurrentLevelIdForInputsOnlineThingy = 0;
         public enum MapIdCheckerThing
         {
@@ -134,14 +136,35 @@ namespace MapMaker
             NoMapFoundWithId,
             MultipleMapsFoundWithId
         }
+        //public static ConfigEntry<bool> CONFIG_forceDoNotReloadMapsFromStorageOnline; // this should be added back later but for now it's disabled.
+        public static List<bool> MapsUsableOnline = []; // false where a map is too large to send, true elsewhere.
+        public static int numOfMapsUsableOnline = 0;
+        //public static List<uint> MapCRC32Checksums = []; // dependent on the value of CONFIG_forceDoNotReloadMapsFromStorageOnline
+        //public static MemoryStream[] MyZipArchiveStreams = []; // nah.
+        // THIS IS ONLY USED WHEN IT IS ENABLED IN THE CONFIG, BECAUSE IT WASTES MEMORY TO AVOID RE-LOADING THE MAP FROM DISK WHEN SENDING IT TO OTHER PLAYERS
+        // ONLINE, WHICH USUALLY ISN'T A TRADE OFF THAT IS WORTH IT!
+        public static List<List<byte>> cachedMapRawBytes = [];
+        public static List<FileStream> MapFileStreams = [];
 
         //public static bool noMapsCheckHasSpawnedText = false;
 
         private void Awake()
         {
-
             // Define the instance
             instance = this;
+
+            // I do want to add this but I'm kinda just out of time.
+            // CONFIG_forceDoNotReloadMapsFromStorageOnline = Config.Bind(
+            //     "Online settings",
+            //     "forceDoNotReloadMapsFromStorageOnline",
+            //     false,
+            //     "Save an extra copy of each map in memory so that when hosting an online match, when sending the next map after a round ends, "
+            //     + "the map file's raw bytes are loaded from memory instead of being loaded from disk.\n"
+            //     + "Enabling this setting is generally not worth it because it increases memory usage a lot for a fairly small gain, "
+            //     + "but if you have a lot of RAM or if you have very slow storage drives it might be worth it for you.\n"
+            //     + "This option only exists due to some weird shenanigans with C#'s ZipArchive class, having no public way to read the raw bytes of the zip, "
+            //     + "only publicly being able to read the contents of the file/folder entries contained in the zip."
+            // );
 
             // Load the plugin
             NetworkingStuff.Awake();
@@ -202,6 +225,12 @@ namespace MapMaker
         public void Start()
         {
             Logger.LogWarning("######## Start() called");
+            // this is the maximum send rate we can set.
+            // also yeah we have to set both of them for it to be consistent.
+
+            Steamworks.SteamNetworkingUtils.SetConfigInt(Steamworks.NetConfig.SendRateMax, 268435456);
+            Steamworks.SteamNetworkingUtils.SetConfigInt(Steamworks.NetConfig.SendRateMin, 268435456);
+            Logger.LogInfo("max send rate: " + Steamworks.SteamNetworkingUtils.GetConfigInt(Steamworks.NetConfig.SendRateMax));
             ZipArchive[] zipArchives2;
             // If we are loading a replay the zip archive is already set
             if (!IsReplay())
@@ -217,7 +246,6 @@ namespace MapMaker
             // Create a List for the json for a bit
             List<string> JsonList = [];
             List<string> MetaDataList = [];
-            List<(string fileName, byte[] data)> SpriteDataList = [];
             foreach (ZipArchive zipArchive in zipArchives2)
             {
                 // Get the first .boplmap file if there is multiple. (THERE SHOULD NEVER BE MULTIPLE .boplmap's IN ONE .zip)
@@ -225,27 +253,6 @@ namespace MapMaker
                 {
                     JsonList.Add(GetFileFromZipArchive(zipArchive, IsBoplMap)[0]);
                     MetaDataList.Add(GetFileFromZipArchive(zipArchive, IsMetaDataFile)[0]);
-                    
-                    string[] spriteEntryNames = GetFileNamesFromZipArchive(zipArchive, IsSpriteFile);
-        
-                    foreach (var spriteEntryName in spriteEntryNames)
-                    {
-                        // Get the actual bytes using the entry name
-                        byte[] spriteBytes = ReadEntryFromZip(zipArchive, spriteEntryName);
-            
-                        // Now Path.GetFileName will work correctly because spriteEntryName is a valid path string
-                        string fileName = Path.GetFileName(spriteEntryName);
-            
-                        if (spriteBytes != null)
-                        {
-                            SpriteDataList.Add((fileName, spriteBytes));
-                            Debug.Log($"Cached Sprite: {fileName}, Size: {spriteBytes.Length} bytes");
-                        }
-                        else
-                        {
-                            Debug.LogWarning($"Failed to read sprite: {spriteEntryName}");
-                        }
-                    }
                 }
                 // IndexOutOfRangeException will be thrown if this zip file isn't a bopl map or is corrupt
                 catch (IndexOutOfRangeException e)
@@ -264,17 +271,6 @@ namespace MapMaker
             }
             MapJsons = [.. JsonList];
             MetaDataJsons = [.. MetaDataList];
-            SpriteDataCache = SpriteDataList.ToDictionary(x =>
-            {
-                Debug.Log($"Cached {x.fileName}");
-                return x.fileName;
-            }, x =>
-            {
-                Debug.Log($" with {x.data.Length} bytes");
-                return x.data;
-            });
-            
-            
 
             // Find the objects
             GameObject[] allObjects = Resources.FindObjectsOfTypeAll(typeof(GameObject)) as GameObject[];
@@ -485,7 +481,7 @@ namespace MapMaker
         // Check if value = CurrentMapId. used for CheckIfWeHaveCustomMapWithMapId
         public static bool ValueEqualsCurrentMapId(int ValueToCheck)
         {
-            if (ValueToCheck == CurrentMapUUID)
+            if (ValueToCheck == CurrentMapIntID)
             {
                 return true;
             }
@@ -495,10 +491,11 @@ namespace MapMaker
             }
         }
         // CALL ONLY ON LEVEL LOAD!
-        public static void LoadMapsFromFolder()
+        public static void LoadObjectsFromMapJson()
         {
             // Increment it when a new level is loaded.
             Debug.Log($"New level loaded! level id is now {CurrentLevelIdForInputsOnlineThingy}");
+            LoadedSpritesFromMap = new();
             if (MapJsons.Length != 0)
             {
                 var i = CurrentMapIndex;
@@ -508,8 +505,37 @@ namespace MapMaker
                     Dictionary<string, object> Meta = MiniJSON.Json.Deserialize(MetaDataJsons[i]) as Dictionary<string, object>;
                     Debug.Log(MetaDataJsons[i]);
                     var mapName = Meta["MapName"] as string;
-                    if (Convert.ToInt32(Meta["MapUUID"]) == CurrentMapUUID || IsReplay() || IsInTestMode)
+                    // map IDs are not actually UUIDs but it's too late to rename the json property now
+                    if (Convert.ToInt32(Meta["MapUUID"]) == CurrentMapIntID || IsReplay() || IsInTestMode)
                     {
+                        List<(string fileName, byte[] data)> SpriteDataList = [];
+                        string[] spriteEntryNames = GetFileNamesFromZipArchive(zipArchives[CurrentMapIndex], IsSpriteFile);
+                        foreach (var spriteEntryName in spriteEntryNames)
+                        {
+                            // Get the actual bytes using the entry name
+                            byte[] spriteBytes = ReadEntryFromZip(zipArchives[CurrentMapIndex], spriteEntryName);
+                
+                            // Now Path.GetFileName will work correctly because spriteEntryName is a valid path string
+                            string fileName = Path.GetFileName(spriteEntryName);
+                
+                            if (spriteBytes != null)
+                            {
+                                SpriteDataList.Add((fileName, spriteBytes));
+                                Debug.Log($"Loaded Sprite: {fileName}, Size: {spriteBytes.Length} bytes");
+                            }
+                            else
+                            {
+                                Debug.LogWarning($"Failed to read sprite: {spriteEntryName}");
+                            }
+                        }
+                        LoadedSpritesFromMap = SpriteDataList.ToDictionary(x =>
+                        {
+                            return x.fileName;
+                        }, x =>
+                        {
+                            return x.data;
+                        });
+
                         Dictionary<string, object> Dict = MiniJSON.Json.Deserialize(mapJson) as Dictionary<string, object>;
                         SpawnPlatformsFromMap(Dict, i);
                         if (Dict.ContainsKey("AndGates"))
@@ -1248,7 +1274,7 @@ first = true");*/
                 //error if there are multiple maps with the same id
                 if (DoWeHaveMapWithMapId == MapIdCheckerThing.MultipleMapsFoundWithId)
                 {
-                    Debug.LogError($"ERROR! MULTIPLE MAPS WITH MAP UUID: {CurrentMapUUID} FOUND! UHAFYIGGAFYAIO");
+                    Debug.LogError($"ERROR! MULTIPLE MAPS WITH MAP ID: {CurrentMapIntID} FOUND! UHAFYIGGAFYAIO");
                     return;
                 }
                 else
@@ -1278,7 +1304,7 @@ first = true");*/
                     // End its life
                     Updater.DestroyFix(tplatform.gameObject);
                 }
-                LoadMapsFromFolder();
+                LoadObjectsFromMapJson();
                 signalSystem.SetUpDicts();
                 Debug.Log("Signal stuff has loaded!");
             }
@@ -1357,16 +1383,77 @@ first = true");*/
             // Remove one as maps use a zero based index
             return int.Parse(cleaned) - 1;
         }
-        
-        // Generated by ai :skull:
-        public static ZipArchive UnzipFile(string zipFilePath)
+
+        // trying to put this in a function is just straight up leaking memory for some reason...
+        // oh well, it's not a huge deal to just repeat the boilerplate a few times.
+        // public static byte[] ReadFileStreamToByteArray(FileStream fileStream)
+        // {
+        //     using (fileStream)
+        //     {
+        //         // boilerplate stolen from https://learn.microsoft.com/en-us/dotnet/api/system.io.filestream.read?view=net-11.0
+        //         byte[] byteArray = new byte[fileStream.Length];
+        //         int numBytesToRead = (int)fileStream.Length;
+        //         int numBytesRead = 0;
+        //         while (numBytesToRead > 0)
+        //         {
+        //             int n = fileStream.Read(byteArray, numBytesRead, numBytesToRead);
+        //             // Break when the end of the file is reached.
+        //             if (n == 0)
+        //             {
+        //                 break;
+        //             }
+        //             numBytesRead += n;
+        //             numBytesToRead -= n;
+        //         }
+        //         return byteArray;
+        //     }
+        // }
+
+        public static ZipArchive UnzipFile(string zipFilePath, bool SaveStream = true, bool cacheRawBytes = false)
         {
-
-            // Open the zip file for reading
+            // doesn't seem to end up leaking memory as long as you're careful?
+            // if you're modifying this function make sure the memory usage doesn't increase by the size of your maps when launching the game
+            // (or potentially by twice the size of your maps?)
+            // after the change, because I noticed that happening when I was working on it and had to make sure that it wasn't doing that.
+            // if this does leak memory on its own there's not really a ton that can be done about it due to how `ZipArchive` works.
+            // at the very least, the least amount of memory is wasted with the function exactly as it is at time of writing.
             FileStream zipStream = new(zipFilePath, FileMode.Open);
-            ZipArchive archive = new(zipStream, ZipArchiveMode.Read);
-            return archive;
 
+            MapsUsableOnline.Add(zipStream.Length <= NetworkingStuff.MAX_FILE_SIZE);
+
+            // USING `ReadFileStreamToByteArray()` CAUSES A MEMORY LEAK APPARENTLY! though only the size of your maps instead of twice the size of your maps?
+            // it's probably because we need to not dispose `zipStream` here... elsewhere it'd probably work but I also don't want to risk it.
+            // maybe it was a coincidence????
+            // byte[] fileBytes = ReadFileStreamToByteArray(zipStream);
+            // ok look whatever I'm just gonna leave it as is, the replacement I have for it here works and isn't leaking memory so it's fine.
+
+            // boilerplate stolen from https://learn.microsoft.com/en-us/dotnet/api/system.io.filestream.read?view=net-11.0
+            byte[] fileBytes = new byte[zipStream.Length];
+            int numBytesToRead = (int)zipStream.Length;
+            int numBytesRead = 0;
+            while (numBytesToRead > 0)
+            {
+                int n = zipStream.Read(fileBytes, numBytesRead, numBytesToRead);
+                // Break when the end of the file is reached.
+                if (n == 0)
+                {
+                    break;
+                }
+                numBytesRead += n;
+                numBytesToRead -= n;
+            }
+            if (SaveStream)
+            {
+                //MapCRC32Checksums.Add(Crc32.HashToUInt32(fileBytes));
+                MapFileStreams.Add(zipStream);
+                //MapFilePaths.Add(zipFilePath);
+            }
+            if (cacheRawBytes)
+            {
+                cachedMapRawBytes.Add(fileBytes.ToList());
+            }
+            zipStream.Position = 0;
+            return new(zipStream, ZipArchiveMode.Read);
         }
 
         // Finds all the files with a path that the predicate accepts as a string array 
@@ -1429,7 +1516,15 @@ first = true");*/
             Debug.Log($"{MapZipFiles.Length} .zip's");
             foreach (string zipFile in MapZipFiles)
             {
-                zipArchives = [.. zipArchives, UnzipFile(zipFile)];
+                // zipArchives = [.. zipArchives, UnzipFile(zipFile, !CONFIG_forceDoNotReloadMapsFromStorageOnline.Value,
+                //                                                     CONFIG_forceDoNotReloadMapsFromStorageOnline.Value)];
+                zipArchives = [.. zipArchives, UnzipFile(zipFile, SaveStream: true, cacheRawBytes: false)];
+                
+                if (MapsUsableOnline.Count > 0 && MapsUsableOnline[MapsUsableOnline.Count - 1])
+                {
+                    numOfMapsUsableOnline++;
+                }
+
                 if (Path.GetFileName(zipFile) == "TESTING.zip")
                 {
                     zipArchives = [zipArchives[zipArchives.Length-1]];
@@ -1473,18 +1568,18 @@ first = true");*/
         }
         public static int RandomBagLevel()
         {
-            if (MapIndexsLeft.Count == 0)
+            if (MapIndiciesLeft.Count == 0)
             {
                 var i = 0;
                 foreach (var _ in zipArchives)
                 {
-                    MapIndexsLeft.Add(i);
+                    MapIndiciesLeft.Add(i);
                     i++;
                 }
             }
-            var NewMapIndexIndex = UnityEngine.Random.Range(0, MapIndexsLeft.Count);
-            var NewMapIndex = MapIndexsLeft[NewMapIndexIndex];
-            MapIndexsLeft.Remove(NewMapIndex);
+            var NewMapIndexIndex = UnityEngine.Random.Range(0, MapIndiciesLeft.Count);
+            var NewMapIndex = MapIndiciesLeft[NewMapIndexIndex];
+            MapIndiciesLeft.Remove(NewMapIndex);
             return NewMapIndex;
         }
         public static Spawner CreateSpawner(Vec2 Pos, Fix SimTimeBetweenSpawns, Vec2 SpawningVelocity, Fix angularVelocity, UnityEngine.Color color, Spawner.ObjectSpawnType spawnType = Spawner.ObjectSpawnType.None, PlatformType BoulderType = PlatformType.grass, bool UseSignal = false, int Signal = 0, bool IsTriggerSignal = false)
@@ -1845,6 +1940,19 @@ first = true");*/
             var cosh = (Fix.Pow((Fix)2.718281828459045, (Fix)(d)) + Fix.Pow((Fix)2.718281828459045, (Fix)(-d))) / (Fix)2;
             var sinh = (Fix.Pow((Fix)2.718281828459045, (Fix)d) - Fix.Pow((Fix)2.718281828459045, (Fix)(-d))) / (Fix)2;
             return sinh / cosh;
+        }
+
+        public static int GetColorIdFromMaterial(Material material)
+        {
+            PlayerColors playerColors = SteamManager.instance.networkClient.playerColors;
+            foreach (PlayerColor color in playerColors.playerColors)
+            {
+                if (color.playerMaterial == material)
+                {
+                    return color.colorIndex;
+                }
+            }
+            return 1;
         }
     }
 }

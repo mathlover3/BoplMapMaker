@@ -158,29 +158,17 @@ namespace MapMaker
             BoplBody boplBody = FixTransform.InstantiateFixed<BoplBody>(arrow, pos, angle);
             boplBody.Scale = scale;
             boplBody.StartVelocity = StartVel;
-            boplBody.rotation = CalculateAngle(StartVel);
+
+            //boplBody.rotation = LuaSpawner.CalculateAngle(StartVel);
+            // boplBody.up = Vec2.NormalizedVectorAngle
+
             boplBody.StartAngularVelocity = StartAngularVelocity;
             boplBody.GetComponent<SpriteRenderer>().material = WhiteSlimeMat;
             boplBody.GetComponent<SpriteRenderer>().color = ArrowOrBoulderColor;
         }
-        //modifyed chatgpt code
-        public static Fix CalculateAngle(Vec2 vec2)
+        public static Fix MyCalculateAngle(Vec2 vec2)
         {
-            // Vector (0, 1)
-            Fix refX = Fix.Zero;
-            Fix refY = Fix.One;
-
-            // Dot product
-            Fix dotProduct = vec2.x * refX + vec2.y * refY;
-
-            // Magnitudes
-            Fix magnitudeA = Fix.Sqrt(vec2.x * vec2.x + vec2.y * vec2.y);
-            Fix magnitudeB = Fix.Sqrt(refX * refX + refY * refY);
-
-            // Angle in radians
-            Fix angleRadians = Fix.Acos(dotProduct / (magnitudeA * magnitudeB));
-
-            return angleRadians;
+            return Fix.Atan2(vec2.y, vec2.x);
         }
         public void SpawnGrenade(Vec2 pos, Fix angle, Fix scale, Vec2 StartVel, Fix StartAngularVelocity)
         {
