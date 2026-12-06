@@ -33,17 +33,10 @@ namespace MapMaker
         // and `SteamNetworkingUtils.SendBufferSize` to see how large the maximum buffer size is (default is 512 kib).
         // (you can access that information by calling `SteamNetworkingSockets.Internal.GetQuickConnectionStatus()`, which gives it to you in a ref struct)
         public static bool IsMapBeingTransmitted = false;
-        //public static bool sendStartReqRightAfterMapSends = false;
         public static bool SendStartReqAndForceLoadNextLevelAfterMapSends = false;
         public static bool IsFirstMap = true;
         public static bool ForceDoNotAttemptAnotherStartUntilMenuAwayFlag = false;
         public static bool ForceDoNotAllowAbilityChangeUntilMenuAwayFlag = false;
-        //public static bool Host_DisableSendingAnotherStartReqWhileOnMenu = true;
-        // // used by the host to queue up a start request and send it after the map finishes sending if we receive a start suggest before the map has been sent.
-        //public static bool hasBetterStartReqPacketBeenPrepared = false;
-        //public static bool hasStartReqPacketBeenSent = false;
-        // nah we'll just create it right when we need it.
-        //public static BetterStartRequestPacket preparedBetterStartRequestPacket; // note that we'll also have to set SteamManager.startParameters.
         public const uint HEADER_SIZE = 8 + 1; // 8 byte entwined header + 1 byte chunk number in our packet.
         // MAX_PACKET_SIZE = 480 kib leaves (512-480) = 32 kib left in the buffer for the vanilla game and other mods in the worst case,
         // and gives a max map size of ((480 * 1024) - 9) * 256 = 119.9978027344 mebibytes = 125.82681600002621281 megabytes.
@@ -58,9 +51,6 @@ namespace MapMaker
         // if it hasn't been acked by everybody the host just, won't send another start request.
         public static Dictionary<SteamId, byte> Host_EachPlayerLastAckedStartReq = new();
         public static Dictionary<SteamId, bool> OLD_I_THINK_hasFullyReceivedLatestZip = new();
-        // this might seem overkill but this will be quite useful if we have to send maps that are larger than MAX_PREFERED_PACKET_SIZE.
-        // it's a lot easier to just calculate what all of the packet sizes will need to be once ahead of time before we start sending.
-        //public static List<uint> Host_ChunkSizes = [];
         public static uint Host_LargeChunkSize = 0;
         public static uint Host_SmallChunkSize = 0;
         // a new map will always have at least 1 large chunk so Host_LargeChunkAmountMinus1 = 0 actually means Host_LargeChunkAmount = 1
@@ -71,16 +61,10 @@ namespace MapMaker
         public static byte NextLevelIdForOnlineInputs = 0;
         public static EntwinedPacketChannel<byte> StartRequestAckChannel;
         public static EntwinedPacketChannel<byte> ChunkIDAckChannel;
-        // I was tempted to also use `ChunkIDAckChannel` for the purposes of `NewMapSendingStatusChannel`,
-        // but doing so just makes things messier and harder to understand. it also creates a rather long variable name.
         public static EntwinedPacketChannel<byte> NewMapSendingStatusChannel;
         public static EntwinedPacketChannel<ZipChunkPacket> ZipChunkChannel;
         public static EntwinedPacketChannel<BetterStartRequestPacket> StartChannel;
         public static EntwinedPacketChannel<byte> ImmediatelyEndRoundForClientsThatHaveNotHadTheRoundEndYetChannel;
-        //used to know if the ZipArchivePacket was received so that if it wasnt we can send it agien. this is the id of the zip that was received.
-        //make sure everyone receives it.
-        // (note from later: that isn't necessary, steamworks will handle resending maps for you if they get dropped.)
-        //public static bool Host_Flag_BlockSendingExtraStartRequestByHoldingNextLevelButton = false;
         private static bool AllChunksAcked = false;
         public static void Awake()
         {
@@ -102,16 +86,6 @@ namespace MapMaker
         }
         public static void Update()
         {
-            // SOME MORE CONDITIONS NEED TO BE ADDED HERE
-            // also wait this would attempt to proceed if somebody fully received the map and disconnected but 1 player still in the lobby hasn't
-            // fully received the map yet...
-
-            // the transfer speed might get sorta limited from the update rate but it's also only a few extra seconds maybe.
-            // google says that (500 kib) / ((1 / 60) * seconds) = 30.72 MBps, and in online games the target framerate is set to 60.
-            // in the main menus the target framerate is 300 so maps might send faster before the game starts but whatever it's good enough.
-
-            // (ack = acknowledgement)
-            // when every player has acked the final map chunk, we handle sending the start request packet in the map chunk ack handling code.
             if(IsMapBeingTransmitted && SteamManager.LocalPlayerIsLobbyOwner && SteamManager.instance.connectedPlayers.Count > 0)
             {
                 if (!IsFirstMap && GameSession.inMenus)
@@ -135,16 +109,6 @@ namespace MapMaker
                 {
                     short nextChunkNum = Host_EachPlayerNextChunkNum[player.id];
 
-                    // SteamNetworkingQuickConnectionStatus quickStatus = new();
-                    // SteamNetworkingSockets.Internal.GetQuickConnectionStatus(player.Connection, ref quickStatus);
-                    //Plugin.logger.LogInfo(//"buffer space: " + (SteamNetworkingUtils.SendBufferSize - quickStatus.CbPendingReliable)
-                    /*+ " could send prev: " + (SteamNetworkingUtils.SendBufferSize - quickStatus.CbPendingReliable >= LAST_nextChunkSize)
-                    + */
-                    // " out b/s: " + quickStatus.OutBytesPerSec + " in b/s: " + quickStatus.InBytesPerSec
-                    // + " send rate b/s: " + quickStatus.SendRateBytesPerSecond + " queue time: " + quickStatus.EcQueueTime
-                    // + " loc: " + quickStatus.ConnectionQualityLocal + " rem: " + quickStatus.ConnectionQualityRemote
-                    // + " buffer usage :" + (((double)quickStatus.CbPendingReliable / (double)SteamNetworkingUtils.SendBufferSize) * 100) + "% ");
-
                     if (Host_EachPlayerLastAckedChunkNum[player.id] >= nextChunkNum - 1 && nextChunkNum <= Host_LargeChunkAmountMinus1 + Host_SmallChunkAmount) 
                     {
                         uint nextChunkSize = Host_LargeChunkSize;
@@ -152,16 +116,8 @@ namespace MapMaker
                         {
                             nextChunkSize = Host_SmallChunkSize;
                         }
-                        //LAST_nextChunkSize = nextChunkSize;
-                        //Plugin.logger.LogInfo("nextChunkNum: " + nextChunkNum + ", Host_LargeChunkAmountMinus1: " + Host_LargeChunkAmountMinus1
-                        //+ " nextChunkSize == Host_SmallChunkSize: " + (nextChunkSize == Host_SmallChunkSize));
                         SteamNetworkingQuickConnectionStatus quickStatus = new();
                         SteamNetworkingSockets.Internal.GetQuickConnectionStatus(player.Connection, ref quickStatus);
-                        //Plugin.logger.LogInfo("SteamNetworkingUtils.SendBufferSize: " + SteamNetworkingUtils.SendBufferSize + " quickStatus.CbPendingReliable: "
-                        //+ quickStatus.CbPendingReliable + " SteamNetworkingUtils.SendBufferSize - quickStatus.CbPendingReliable: "
-                        //+ (SteamNetworkingUtils.SendBufferSize - quickStatus.CbPendingReliable) + " nextChunkSize: " + nextChunkSize);
-                        // Plugin.logger.LogInfo("SteamNetworkingUtils.SendBufferSize - quickStatus.CbPendingReliable: "
-                        // + (SteamNetworkingUtils.SendBufferSize - quickStatus.CbPendingReliable) + ", nextChunkSize: " + nextChunkSize);
                         if (SteamNetworkingUtils.SendBufferSize - quickStatus.CbPendingReliable >= nextChunkSize)
                         {
                             Plugin.logger.LogInfo("sending chunk " + nextChunkNum);
@@ -174,7 +130,6 @@ namespace MapMaker
 
                             byte[] nextChunkBytes = new byte[nextChunkSize];
                             Plugin.logger.LogInfo("nextChunkSize: " + nextChunkSize + ", range = (" + startIndex + ", " + (startIndex + (nextChunkSize)) + ") Host_LargeChunkSize: " + Host_LargeChunkSize);
-                            //Plugin.logger.LogInfo("size of NextMapByteChunks: " + NextMapByteChunks.Count);
                             NextMapByteChunks.GetRange((int)startIndex, (int)(nextChunkSize)).CopyTo(nextChunkBytes);
                             var zipChunkPacket = new ZipChunkPacket()
                             {
@@ -227,34 +182,6 @@ namespace MapMaker
             NewMapSendingStatusChannel.SendMessage(2);
         }
 
-        // maybe I can make this easier by calling this on round end instead of HostGame()/HostNextLevel()/etc?
-        // then just have those functions not be able to get called or have them return immediately if the map hasn't finished sending.
-        // that'd take a bit more analysis of the game's code but it'd be a lot cleaner than the messy delegate callback solution im thinking of.
-        // sending the map when the round actually ends is also just a better time to send it instead of only sending it when the game tries
-        // to start the next round.
-        // I was gonna say that'd require a transpiler patch on CharacterSelectHandler_online.Update() and it does if I wanted it to be perfectly clean,
-        // but I could probably also just use a prefix on CharacterSelectHandler_online.TryStartGame().
-        // actually I don't think it'd even be that hard to just do the transpiler anyway.
-        // ok but it's just easier to make the map send when the host presses the start button.
-
-        // wait yeah no I'm gonna need transpilers for this, I only want the next round to start when a round start is suggested, not as soon as the round ends,
-        // and I need to send the map first before allowing start requests (or at least I don't want to make this more complicated by allowing that).
-        // hmmm...
-        // actually no, easier solution that doesn't require any transpilers: just make the host not send the start request packet until the map finishes sending.
-        // if the host receives a start suggest before that point, the mod will keep a note to send the start request right after the map but it will wait
-        // to finish sending the map before it sends the start request.
-        // in theory that should work fine? I'll just have to make sure it doesn't break with edge cases like a player disconnecting mid map send
-        // after the host made a note to queue up a start request as soon as the map finished sending.
-        // probably also add text to the menu that shows how many chunks the local player has received.
-        // (for the host probably show how many chunks have been acknowledged by everyone).
-
-        // OK TODO FOR THIS FUNCTION: call this in a patch to prepareNextlevel()
-        // if a desync occurs and an attempt to go to the next level is made,
-        // we'll re-send the previous start request again, matching up with the normal behaviour.
-        // if prepareNextlevel() gets called (and meaning that `DeclareGameUndecided()` or `WinGame()` got called), we'll prep the new map.
-        // ok I'll probably actually have it get called from `GameSession.RandomBagLevel()` because there's already a patch on that function
-        // (so compatability with other mods is less likely to be affected) and it probably makes slightly more sense to do it there.
-        // prepareNextlevel() is basically just a wrapper around `GameSession.RandomBagLevel()` anyway.
         public static void StartSendingMapInChunks()
         {
             if (Plugin.numOfMapsUsableOnline == 0)
@@ -797,7 +724,6 @@ namespace MapMaker
     public struct BetterStartRequestPacket
     {
         public StartRequestPacket startRequest;
-        //public int MapIndex; // this gets ignored with the new map sending system that always unloads old maps.
         public byte MapIdForInputStuff;
     }
 }
