@@ -1150,22 +1150,6 @@ namespace MapMaker
             }
         }
 
-        // [HarmonyPatch("TryStartGame")]
-        // [HarmonyPrefix]
-        // public static bool DudeINeedYouToNotForceStartGameInstantlyWhenIHaveToSendMapsInMultiplePackets()
-        // {
-        //     if (CharacterSelectHandler_online.startButtonAvailable && CharacterSelectHandler_online.allReadyForMoreThanOneFrame
-        //         && !CharacterSelectHandler_online.selfRef.isStartingAGame)
-        //     {
-        //         if (SteamManager.instance.currentLobby.IsOwnedBy(SteamClient.SteamId))
-        //         {
-        //             CharacterSelectHandler_online.selfRef.isStartingAGame = true;
-        //             SteamManager.instance.HostGame(CharacterSelectHandler_online.selfRef.characterSelectBox.playerInit);
-        //             return false;
-        //         }
-        //     }
-        //     return true;
-        // }
         [HarmonyPatch(typeof(SteamManager))]
         public class SteamManagerPatches
         {
@@ -2145,19 +2129,6 @@ namespace MapMaker
                 {
                     NetworkingStuff.ForceDoNotAttemptAnotherStartUntilMenuAwayFlag = true;
                 }
-                // if (SteamManager.LocalPlayerIsLobbyOwner)
-                // {
-                //     if (NetworkingStuff.Host_Flag_BlockSendingExtraStartRequestByHoldingNextLevelButton)
-                //     {
-                //         Plugin.logger.LogInfo("SteamManager.LocalPlayerIsLobbyOwner && "
-                //         + "NetworkingStuff.Host_Flag_BlockSendingExtraStartRequestByHoldingNextLevelButton");
-                //         return false;
-                //     }
-                //     else
-                //     {
-                //         NetworkingStuff.Host_Flag_BlockSendingExtraStartRequestByHoldingNextLevelButton = true;
-                //     }
-                // }
                 return true;
             }
             [HarmonyPatch(nameof(CharacterStatsList.OnEnable))]
